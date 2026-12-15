@@ -12,7 +12,8 @@ from cat_brain import (CatBrain, CatConfig, Spot, IDLE, ALERT, STALK, WIGGLE, PO
 import os
 
 from camera_fix import CameraFix
-from catbot import CatBot, EyesConfig, StallDetector, laser_eyes, perceive
+from catbot import (CatBot, EyesConfig, StallDetector, laser_eyes, flashlight_eyes, set_light_mode,
+                    perceive)
 
 DT = 0.05  # 20 fps
 
@@ -374,6 +375,37 @@ class LaserEyesTest(unittest.TestCase):
         cv2.circle(f, (112, 150), 20, (40, 40, 220), -1)
         cv2.circle(f, (112, 150), 14, (255, 255, 255), -1)
         self.assertFalse(perceive(f, laser_eyes()).spot.found)
+
+
+class LightModeTest(unittest.TestCase):
+    """The Laser / Flashlight switch: each mode sees only its own light."""
+
+    def test_flashlight_mode_follows_a_torch_pool(self):
+        s = perceive(floor_frame((112, 150), radius=12, glare=False), flashlight_eyes())
+        self.assertTrue(s.spot.found)
+        self.assertAlmostEqual(s.px[0], 112, delta=2)
+
+    def test_flashlight_mode_ignores_the_laser_dot(self):
+        self.assertFalse(perceive(laser_frame((160, 150)), flashlight_eyes()).spot.found)
+
+    def test_laser_mode_ignores_a_torch_pool(self):
+        f = floor_frame((112, 150), radius=12, glare=False)
+        self.assertFalse(perceive(f, laser_eyes()).spot.found)
+
+    def test_flashlight_mode_ignores_a_big_sun_patch(self):
+        f = floor_frame((112, 150), radius=60, glare=False)
+        self.assertFalse(perceive(f, flashlight_eyes()).spot.found)
+
+    def test_set_light_mode_switches_in_place_and_keeps_other_settings(self):
+        cfg = laser_eyes(obstacle_full=0.7)
+        same = set_light_mode(cfg, "flashlight")
+        self.assertIs(same, cfg)
+        self.assertEqual(cfg.red_min, 0.0)
+        self.assertEqual(cfg.obstacle_full, 0.7)
+        set_light_mode(cfg, "laser")
+        self.assertGreater(cfg.red_min, 0)
+        with self.assertRaises(ValueError):
+            set_light_mode(cfg, "sun")
 
 
 def textured_scene(shift=0, exposure=1.0):

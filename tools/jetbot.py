@@ -9,7 +9,8 @@
     python tools/jetbot.py grab NAME [N]          # save N raw camera frames (default 20) from the
                                                   # notebook's running kernel to tools/grabs/NAME.npz
 
-Settings come from environment variables (nothing secret is stored in the repo):
+Settings come from environment variables, or from a `.env` file in the project folder (git-ignored,
+so nothing secret is stored in the repo; copy `.env.example` to `.env` and fill it in):
     JETBOT_HOST      bot address, e.g. 10.67.222.167 (port 8888 is added) - changes between networks
     JETBOT_PASSWORD  the Jupyter password of the bot
 
@@ -33,8 +34,23 @@ CODE = ["cat_brain.py", "catbot.py", "camera_fix.py", "beacon_tracker.py", "test
 NOTEBOOK = "catbot.ipynb"
 
 
+def _load_env():
+    """Read KEY=VALUE lines from the project's .env file; real environment variables win."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
 class Bot(object):
     def __init__(self):
+        _load_env()
         host = os.environ.get("JETBOT_HOST")
         self.password = os.environ.get("JETBOT_PASSWORD")
         if not host or not self.password:

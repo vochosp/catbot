@@ -6,3 +6,6 @@ snaps/
 *.bak
 camera_fix.npz
 tools/grabs/
+
+# Bot login - local secrets
+.env

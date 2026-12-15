@@ -77,6 +77,31 @@ def laser_eyes(**overrides):
     return cfg
 
 
+def flashlight_eyes(**overrides):
+    """Eyes for a torch pointed at the floor: a big, bright, soft pool of light.
+    No red rim is needed. A blob larger than max_spot_area (a patch of sun, a lit
+    window reflection) is not taken for the torch."""
+    cfg = EyesConfig(min_brightness=225.0, red_min=0.0, min_spot_area=20.0, max_spot_area=6000.0)
+    for k, v in overrides.items():
+        setattr(cfg, k, v)
+    return cfg
+
+
+LIGHT_MODES = ("laser", "flashlight")
+
+
+def set_light_mode(cfg, mode):
+    """Switch an existing EyesConfig between "laser" and "flashlight" in place
+    (the bot and the sliders share the object). Only the four spot-detection
+    settings change; obstacle and stall settings are left alone."""
+    if mode not in LIGHT_MODES:
+        raise ValueError("mode must be one of %s" % (LIGHT_MODES,))
+    src = laser_eyes() if mode == "laser" else flashlight_eyes()
+    for k in ("min_brightness", "red_min", "min_spot_area", "max_spot_area"):
+        setattr(cfg, k, getattr(src, k))
+    return cfg
+
+
 class Sight(_Record):
     spot: Spot = Spot()
     px: tuple = None                    # spot centroid in pixels, for the HUD
@@ -170,6 +195,8 @@ def _find_light(blur, cfg):
     """Flashlight: biggest blob brighter than min_brightness -> (cx, cy, area)."""
     _, mask = cv2.threshold(blur, cfg.min_brightness, 255, cv2.THRESH_BINARY)
     contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]
+    if cfg.max_spot_area > 0:                   # too big = sun patch / window glare, not the torch
+        contours = [c for c in contours if cv2.contourArea(c) <= cfg.max_spot_area]
     if not contours:
         return None
     m = cv2.moments(max(contours, key=cv2.contourArea))

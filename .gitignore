@@ -5,3 +5,4 @@ __pycache__/
 snaps/
 *.bak
 camera_fix.npz
+tools/grabs/

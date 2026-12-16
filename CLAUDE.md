@@ -31,6 +31,7 @@ Pipeline: `camera -> CameraFix.apply -> perceive() (laser spot + obstacles) + St
 | `obstacle_net.py` / `train_obstacle.py` | Learned free/obstacle network (ResNet18, trained on `dataset/` photos; `--final` trains on all and writes `obstacle_net.pth` on the bot, not in git). `CatBot.set_obstacle_mode("rules"/"network")`; the notebook has an Obstacles switch and a "Net caution" slider. Network error -> falls back to rules. |
 | `test_catbot.py` | 80+ unit tests, many using real frames in `fixtures/`. |
 | `fixtures/` | Real camera frames recorded on the bot (laser dots, driving/stuck clips, walls, shadows, angled wall). |
+| `presentation/` | Course presentation `CatBot_prezentace.pptx` (Czech) + charts (ROC, confusion, Grad-CAM heat maps). Rebuild: run `tools/eval_report.py` on the bot, download `snaps/eval.npz` here (git-ignored), then `make_charts.py`, `make_deck.py` (needs matplotlib, python-pptx). |
 | `tools/jetbot.py` | Upload to / run tests on / grab frames from the bot over Jupyter's HTTP API (see "Working with the bot"). |
 
 ## Behaviour (cat_brain.py)

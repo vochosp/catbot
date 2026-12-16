@@ -9,3 +9,4 @@ tools/grabs/
 
 # Bot login - local secrets
 .env
+presentation/eval.npz

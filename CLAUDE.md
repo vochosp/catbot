@@ -131,6 +131,10 @@ colour, soft shadows not counted, bottom edge ignored; angled wall found (frames
 * AVOID / RAMPAGE / dodging (collision avoidance) - only the detection side was checked on live frames.
 * `tools/jetbot.py` against the real bot.
 
+* Learned obstacle network drives the bot (switch Line rules / Network, `net_threshold`, `net_confirm_frames` = 5 frames
+  against shadow flicker). Stall detection now needs `stall_confirm_checks` = 7 (~4.2 s). Both have notebook sliders;
+  owner has not yet confirmed in real driving that the flicker and false stalls are gone. 100 tests pass on the bot.
+
 **Known limits:**
 * Thin objects (a single chair leg, ~10 % of the path) can stay below the 0.40 "part" threshold.
 * A *crisp* shadow (strong sun / one lamp) looks like an obstacle - one camera cannot tell (test documents it).
@@ -140,6 +144,8 @@ colour, soft shadows not counted, bottom edge ignored; angled wall found (frames
 * The bot cannot see behind it: backing up is blind.
 
 ## Next ideas (not requested yet)
+* Plan, ask owner before each step: tune `red_min` / flashlight thresholds after the hardware colour fix; more photos
+  in varied light (ideally the presentation room) and retrain with `--final`; push to GitHub when the owner asks.
 * Steer around obstacles while chasing the laser instead of only stopping/turning (path planning).
 * Small notebook sliders for `unstuck_*` settings; make tuned slider values the defaults.
 * Narrow-object check straight ahead (chair legs).

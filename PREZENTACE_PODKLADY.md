@@ -126,8 +126,10 @@ přepínač laser/baterka (testy), oprava fialové (hardware), sběr fotek, tré
 světle baterky (prahy jsou odhad ze syntetických obrázků).
 
 **Zatím NEhotové:**
-- Neuronová síť **ještě neřídí robota** – zatím je to natrénovaný model a porovnání. Další krok: nasadit ji do jízdy
-  s přepínačem „pravidla / síť“ (pravidla zůstanou jako záloha) a doučit na všech fotkách.
+- Neuronová síť **už řídí robota** (přepínač „Line rules / Network“ v notebooku, pravidla zůstávají jako záloha;
+  při chybě sítě se robot sám vrátí k pravidlům). Aby ji nepletly stíny, musí hlásit překážku 5 snímků za sebou
+  (`net_confirm_frames`, jezdec v notebooku). Zaseknutí se hlásí až po ~4,2 s (`stall_confirm_checks` = 7 kontrol po
+  0,6 s, jezdec). Obojí je třeba doladit na reálné jízdě. Zbývá doučit na více fotkách.
 - Laser nebyl k dispozici – chování s pravým laserem je ověřené z dřívějška, ne v této fázi práce.
 - Citlivost laseru (`red_min`) se musí znovu ověřit po přechodu na hardwarovou opravu barev.
 - Fotky z místnosti, kde se bude prezentovat, jsou jen malá sada (`fixtures/`); více světla a jiná podlaha tam

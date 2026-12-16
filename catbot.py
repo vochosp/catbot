@@ -49,6 +49,9 @@ class EyesConfig(_Record):
     # Learned alternative to the line rules (see obstacle_net.py): chance of "obstacle" at or above this
     # counts as blocked completely. Lower = more careful (more needless stops), higher = bolder.
     net_threshold: float = 0.5
+    # The network must say "blocked" this many frames in a row (a passing shadow lasts only a few). Rules use
+    # obstacle_confirm_frames. About 0.3-0.4 s at the bot's frame rate.
+    net_confirm_frames: int = 5
     # A wall base in the floor's own colour only leaves a faint, long, level line.
     # It is thin; a shadow's edge fades over many pixels and must not count.
     obstacle_faint_step: float = 1.0    # min difference from the rows around it [grey levels]
@@ -65,7 +68,7 @@ class EyesConfig(_Record):
     stall_min_drive: float = 0.10       # forward command (L+R)/2 that should move the bot
     stall_check_time: float = 0.6       # compare camera snapshots this far apart [s]
     stall_still_limit: float = 0.3      # picture growth [%] per check below this = not moving
-    stall_confirm_checks: int = 2       # still snapshots in a row before declaring stuck
+    stall_confirm_checks: int = 7       # still snapshots in a row before declaring stuck (7 x 0.6 s = 4.2 s)
     stall_hold_time: float = 0.3        # "stuck" pulse length; the brain then runs UNSTUCKING [s]
 
 
@@ -602,15 +605,16 @@ class CatBot(object):
         full = sight.blocked >= cfg.obstacle_full
         left, middle, right = sight.sides
         part = full or max(sight.sides) >= cfg.obstacle_part
+        confirm = cfg.net_confirm_frames if self.obstacle_mode == "network" else cfg.obstacle_confirm_frames
         self._obstacle_hits = self._obstacle_hits + 1 if full else 0
         self._part_hits = self._part_hits + 1 if part else 0
         dodge = 0
-        if self._part_hits >= cfg.obstacle_confirm_frames:
+        if self._part_hits >= confirm:
             if abs(left - right) > 0.1:
                 dodge = 1 if left > right else -1      # turn away from the fuller side
             else:
                 dodge = self.brain.rng.choice((-1, 1))
-        return (self._obstacle_hits >= cfg.obstacle_confirm_frames, dodge,
+        return (self._obstacle_hits >= confirm, dodge,
                 middle >= cfg.obstacle_part)
 
     def on_frame(self, change):

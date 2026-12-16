@@ -427,7 +427,7 @@ def zoomed(frame, z):
 
 class StallTest(unittest.TestCase):
     def feed(self, frames, left=0.2, right=0.2, cfg=None):
-        det = StallDetector(cfg or EyesConfig())
+        det = StallDetector(cfg or EyesConfig(stall_confirm_checks=2))   # quick setting: short synthetic clips
         out = []
         for i, f in enumerate(frames):
             out.append(det.update(f, left, right, i * DT))
@@ -463,8 +463,19 @@ class StallTest(unittest.TestCase):
         frames = [textured_scene(exposure=1.0 + (i % 2) * 0.2) for i in range(40)]
         self.assertTrue(any(self.feed(frames)))
 
-    def test_stuck_is_held_then_released(self):
+    def test_default_waits_several_seconds_before_declaring_stuck(self):
         det = StallDetector(EyesConfig())
+        t, first = 0.0, None
+        while t < 10.0 and first is None:
+            if det.update(textured_scene(), 0.2, 0.2, t):
+                first = t
+            t += DT
+        self.assertIsNotNone(first, "never detected the stall")
+        self.assertGreater(first, 3.0)
+        self.assertLess(first, 6.0)
+
+    def test_stuck_is_held_then_released(self):
+        det = StallDetector(EyesConfig(stall_confirm_checks=2))
         t = 0.0
         while not det.update(textured_scene(), 0.2, 0.2, t):
             t += DT
@@ -496,7 +507,7 @@ class RealStallClipsTest(unittest.TestCase):
                                  "fixtures", "stall_clips.npz"))
 
     def run_clip(self, name):
-        det = StallDetector(EyesConfig())
+        det = StallDetector(EyesConfig(stall_confirm_checks=2))     # the recorded clips are only ~2.6 s long
         frames, ts = self.CLIPS[name + "_frames"], self.CLIPS[name + "_t"]
         out, growth = [], []
         for f, t in zip(frames, ts):
@@ -859,6 +870,7 @@ class ControllerTest(unittest.TestCase):
         bot, robot = self.make()
         bot.cat_cfg.w_wander, bot.cat_cfg.w_nap, bot.cat_cfg.w_zoomies = 1.0, 0.0, 0.0
         bot.eyes_cfg.obstacle_full = bot.eyes_cfg.obstacle_part = 2.0   # texture is not an obstacle here
+        bot.eyes_cfg.stall_confirm_checks = 2   # short test run
         bot.enable()
         frame = textured_scene()            # camera sees the same thing forever
         drove = detected = backed_up = False
@@ -971,6 +983,29 @@ class NetworkModeTest(unittest.TestCase):
             self.t += DT
         self.assertEqual(bot.last_sight.blocked, 0.0)
         self.assertNotEqual(bot.brain.state, AVOID)
+
+    def test_a_short_blink_of_the_network_is_ignored(self):
+        net = FakeNet(0.05)
+        bot = self.make(net)
+        bot.set_obstacle_mode("network")
+        bot.enable()
+        self.run_frames(bot, 10)
+        net.p = 0.95                            # a shadow: the network says obstacle for 3 frames only
+        self.run_frames(bot, 3)
+        net.p = 0.05
+        self.run_frames(bot, 10)
+        self.assertNotEqual(bot.brain.state, AVOID)
+        self.assertEqual(bot._obstacle_hits, 0)
+
+    def test_a_lasting_obstacle_needs_net_confirm_frames(self):
+        bot = self.make(FakeNet(0.95))
+        bot.set_obstacle_mode("network")
+        bot.eyes_cfg.net_confirm_frames = 6
+        bot.enable()
+        self.run_frames(bot, 5)
+        self.assertNotEqual(bot.brain.state, AVOID)
+        self.run_frames(bot, 3)
+        self.assertEqual(bot.brain.state, AVOID)
 
     def test_threshold_is_respected(self):
         bot = self.make(FakeNet(0.4))

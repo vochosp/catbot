@@ -87,7 +87,10 @@ def flashlight_eyes(**overrides):
     """Eyes for a torch pointed at the floor: a big, bright, soft pool of light.
     No red rim is needed. A blob larger than max_spot_area (a patch of sun, a lit
     window reflection) is not taken for the torch."""
-    cfg = EyesConfig(min_brightness=225.0, red_min=0.0, min_spot_area=20.0, max_spot_area=6000.0)
+    # Measured on the bot (hardware colour fix): bare floor peaks at ~172 (blurred), a torch pool is 230-250,
+    # weaker at the picture edge. A far pool sits at ~19 % from the top, so the horizon is lowered to 15 %.
+    cfg = EyesConfig(min_brightness=210.0, red_min=0.0, min_spot_area=20.0, max_spot_area=6000.0,
+                     horizon_fraction=0.15)
     for k, v in overrides.items():
         setattr(cfg, k, v)
     return cfg
@@ -98,12 +101,12 @@ LIGHT_MODES = ("laser", "flashlight")
 
 def set_light_mode(cfg, mode):
     """Switch an existing EyesConfig between "laser" and "flashlight" in place
-    (the bot and the sliders share the object). Only the four spot-detection
+    (the bot and the sliders share the object). Only the five spot-detection
     settings change; obstacle and stall settings are left alone."""
     if mode not in LIGHT_MODES:
         raise ValueError("mode must be one of %s" % (LIGHT_MODES,))
     src = laser_eyes() if mode == "laser" else flashlight_eyes()
-    for k in ("min_brightness", "red_min", "min_spot_area", "max_spot_area"):
+    for k in ("min_brightness", "red_min", "min_spot_area", "max_spot_area", "horizon_fraction"):
         setattr(cfg, k, getattr(src, k))
     return cfg
 

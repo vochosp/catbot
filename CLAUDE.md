@@ -135,6 +135,11 @@ colour, soft shadows not counted, bottom edge ignored; angled wall found (frames
   against shadow flicker). Stall detection now needs `stall_confirm_checks` = 7 (~4.2 s). Both have notebook sliders;
   owner has not yet confirmed in real driving that the flicker and false stalls are gone. 100 tests pass on the bot.
 
+* Flashlight tuned on the bot (2026-12, hardware colour fix): bare floor peaks ~172 (blurred), torch pool 230-250
+  (weaker at the picture edge); `flashlight_eyes` now min_brightness 210, horizon 0.15 (far pool sits ~19 % from top).
+  Grabs in `tools/grabs/fl_*.npz` (git-ignored), scripts `tools/fl_report.py`, `tools/fl_sweep.py`. Notebook starts in
+  flashlight mode. Laser (`red_min`) NOT re-tuned yet (owner has no laser).
+
 **Known limits:**
 * Thin objects (a single chair leg, ~10 % of the path) can stay below the 0.40 "part" threshold.
 * A *crisp* shadow (strong sun / one lamp) looks like an obstacle - one camera cannot tell (test documents it).

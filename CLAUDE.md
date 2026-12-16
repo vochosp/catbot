@@ -27,6 +27,7 @@ Pipeline: `camera -> CameraFix.apply -> perceive() (laser spot + obstacles) + St
 | `camera_fix.py` | Software fix for the 160 deg lens: green/pink colour shading and fisheye. |
 | `catbot.ipynb` | The dashboard that runs on the bot: live view, sliders, Cat mode, camera calibration, test-drive recorder, safe teardown. |
 | `beacon_tracker.py/.ipynb` | The original, simpler beacon tracker (first assignment version). `catbot.py` still imports `_Record`, `Camera`, `Robot` from it. |
+| `photo_collector.ipynb` | Separate notebook for building a training set: take a photo, label it Free / Obstacle, saved to `dataset/free|blocked/` on the bot (raw 224x224 PNG). Needs the camera, so `catbot.ipynb`'s kernel must be shut down first. |
 | `test_catbot.py` | 80+ unit tests, many using real frames in `fixtures/`. |
 | `fixtures/` | Real camera frames recorded on the bot (laser dots, driving/stuck clips, walls, shadows, angled wall). |
 | `tools/jetbot.py` | Upload to / run tests on / grab frames from the bot over Jupyter's HTTP API (see "Working with the bot"). |
@@ -56,7 +57,11 @@ the spot is always allowed. A watchdog stops the motors if frames stop arriving;
 ## How perception works (catbot.py) - and what was measured
 All numbers below were measured on this bot's frames; do not change them without re-checking the fixtures.
 
-* **Camera fix:** the Waveshare 160 deg IMX219 lens gives a green centre and pink edges (no ISP lens profile).
+* **Purple tint is now fixed in the Jetson itself** (Waveshare `camera_overrides.isp` installed on the host by the owner,
+  2026-12-16, persists across reboots; needs `sudo docker restart jetbot_jupyter` after any change). The notebooks therefore
+  force `camera_fix.colour = False` (`catbot.ipynb`) and `photo_collector.ipynb` uses no software fix. `CameraFix.calibrate_colour`
+  stays in `camera_fix.py` as a fallback. `red_min` was tuned WITH the software colour fix: re-check it on the real bot.
+  Old notes: the Waveshare 160 deg IMX219 lens gives a green centre and pink edges (no ISP lens profile).
   Per-channel radial gains are fitted from a white-paper calibration (`CameraFix.calibrate_colour`) and saved
   to `camera_fix.npz` **on the bot** (not in git). The owner's bot currently runs colour fix on, fisheye off.
   Remap uses nearest-neighbour so the tiny laser dot stays saturated. Colour fix makes a white floor look

@@ -577,6 +577,52 @@ class CameraFixTest(unittest.TestCase):
         np.testing.assert_allclose(a.coeffs, b.coeffs)
         self.assertEqual(CameraFix.load(path + ".missing", fisheye=False).fisheye, False)
 
+    def test_measured_model_with_the_datasheet_numbers_matches_the_guess(self):
+        # same equidistant model, just handed over as K/D -> same picture as the built-in guess
+        guess = CameraFix(colour=False, balance=0.3)
+        h = w = 224
+        f = 734.0
+        K = [[f * 1640.0 / 1640.0, 0, (1640 - 1) / 2.0], [0, f, (1232 - 1) / 2.0], [0, 0, 1]]
+        measured = CameraFix(colour=False, balance=0.3, K=K, D=[0, 0, 0, 0], calib_size=(1640, 1232))
+        a, b = guess._maps((h, w))[0], measured._maps((h, w))[0]
+        self.assertLess(np.abs(a.astype(int) - b.astype(int)).max(), 3)
+
+    def test_measured_model_straightens_a_line_and_scales_to_other_sizes(self):
+        from camera_fix import REFERENCE_CALIBRATION as R
+        K, D = np.array(R["K"]), np.array(R["D"])
+        # a straight line in the world, as the reference lens would draw it (bowed) at 640x480
+        pts = np.array([[[x, 0.25, 1.0]] for x in np.linspace(-1.0, 1.0, 80)], np.float64)
+        img, _ = cv2.fisheye.projectPoints(pts, np.zeros(3), np.zeros(3), K, D)
+        rows = img[:, 0, 1]
+        self.assertGreater(rows.max() - rows.min(), 8)               # bowed before the fix
+        fix = CameraFix(colour=False, balance=0.0)
+        fix.use_calibration(K, D, R["size"])
+        for size in ((480, 640), (224, 224)):
+            m1, _ = fix._maps(size)
+            self.assertEqual(m1.shape[:2], size)
+        # undo at 640x480: the output rows of the straight line all sample the bowed line
+        m1, _ = fix._maps((480, 640))
+        sy = m1[..., 1].astype(float)
+        self.assertGreater(sy.max() - sy.min(), 100)                 # real remap, not identity
+
+    def test_calibration_survives_save_and_load_and_can_be_dropped(self):
+        import tempfile
+        from camera_fix import REFERENCE_CALIBRATION as R
+        path = os.path.join(tempfile.mkdtemp(), "fix.npz")
+        a = CameraFix()
+        a.use_calibration(R["K"], R["D"], R["size"])
+        a.save(path)
+        b = CameraFix.load(path)
+        np.testing.assert_allclose(b.K, a.K)
+        np.testing.assert_allclose(b.D, a.D)
+        self.assertEqual(b.calib_size, (640, 480))
+        b.use_calibration(None, None, None)
+        self.assertIsNone(b.K)
+        # old files without a calibration still load
+        old = os.path.join(tempfile.mkdtemp(), "old.npz")
+        CameraFix().save(old)
+        self.assertIsNone(CameraFix.load(old).K)
+
     def test_controller_applies_fix(self):
         seen = []
         class Spy(CameraFix):

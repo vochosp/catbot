@@ -14,6 +14,11 @@ every frame before the cat looks at it:
       `focal_scale` tunes the strength, `balance` how much of the edges to
       keep (0 = crop to the clean middle, 1 = keep everything).
 
+The fisheye model is a guess from the lens datasheet until a real calibration is
+loaded (`use_calibration`, values from a chessboard calibration, see
+`tools/calibrate_fisheye.py`): then the measured camera matrix K and distortion
+coefficients D are used instead.
+
 Both are cheap at 224x224 (one multiply + one remap per frame).
 
     fix = CameraFix.load("camera_fix.npz")      # or CameraFix()
@@ -37,15 +42,29 @@ DEFAULT_COEFFS = [[1.019, -0.1347, 0.1127],     # B
                   [0.8434, 0.9465, -0.773],     # G
                   [1.1637, -0.8984, 0.7804]]    # R
 
+# Chessboard calibration of ANOTHER unit of this camera (Waveshare IMX219-160, sensor mode 3
+# squeezed to 640x480, RMS 0.229 px; from the "purple tint and fisheye" guide). Every unit
+# differs a little (mostly the centre), so this is only a better starting point than the
+# datasheet guess; calibrate this bot for the real thing.
+REFERENCE_CALIBRATION = dict(
+    K=[[307.23, 0.0, 312.14], [0.0, 306.75, 256.66], [0.0, 0.0, 1.0]],
+    D=[-0.02958, -0.00526, 0.00124, -0.00099],
+    size=(640, 480))
+
 
 class CameraFix(object):
-    def __init__(self, colour=True, fisheye=True, focal_scale=1.0, balance=0.5, coeffs=None):
+    def __init__(self, colour=True, fisheye=True, focal_scale=1.0, balance=0.5, coeffs=None,
+                 K=None, D=None, calib_size=None):
         self.colour = colour
         self.fisheye = fisheye
         self.focal_scale = focal_scale
         self.balance = balance
         # per channel (B, G, R): gain(r2) = c0 + c1*r2 + c2*r2^2, r2 = (r / half diagonal)^2
         self.coeffs = np.asarray(DEFAULT_COEFFS if coeffs is None else coeffs, np.float64)
+        # measured lens model (None = datasheet guess); size = (width, height) it was measured at
+        self.K = None if K is None else np.asarray(K, np.float64).reshape(3, 3)
+        self.D = None if D is None else np.asarray(D, np.float64).reshape(4)
+        self.calib_size = None if calib_size is None else tuple(int(v) for v in calib_size)
         self._cache = {}
 
     # -- per frame ---------------------------------------------------------
@@ -80,19 +99,35 @@ class CameraFix(object):
         self._cache.clear()
         return self.coeffs
 
+    def use_calibration(self, K, D, size):
+        """Use a measured fisheye model: camera matrix K, 4 coefficients D, and the
+        (width, height) of the pictures it was calibrated on. It may be used on any
+        size of the same camera mode (e.g. 640x480 -> 224x224): K is rescaled.
+        Pass K=None to go back to the datasheet guess."""
+        self.K = None if K is None else np.asarray(K, np.float64).reshape(3, 3)
+        self.D = None if K is None else np.asarray(D, np.float64).reshape(4)
+        self.calib_size = None if K is None else (int(size[0]), int(size[1]))
+        self._cache = {k: v for k, v in self._cache.items() if k[0] != "maps"}
+
     # -- persistence ---------------------------------------------------------
     def save(self, path):
+        extra = {}
+        if self.K is not None:
+            extra = dict(K=self.K, D=self.D, calib_size=np.asarray(self.calib_size))
         np.savez(path, colour=self.colour, fisheye=self.fisheye, focal_scale=self.focal_scale,
                  balance=self.balance,
-                 coeffs=self.coeffs)
+                 coeffs=self.coeffs, **extra)
 
     @classmethod
     def load(cls, path, **defaults):
         if not os.path.exists(path):
             return cls(**defaults)
         d = np.load(path)
+        calib = {}
+        if "K" in d.files:
+            calib = dict(K=d["K"], D=d["D"], calib_size=d["calib_size"])
         return cls(bool(d["colour"]), bool(d["fisheye"]), float(d["focal_scale"]),
-                   float(d["balance"]), d["coeffs"])
+                   float(d["balance"]), d["coeffs"], **calib)
 
     # -- internals -----------------------------------------------------------
     def _r2(self, shape):
@@ -113,14 +148,25 @@ class CameraFix(object):
         return self._cache[key]
 
     def _maps(self, shape):
-        key = ("maps", shape, round(self.focal_scale, 3), round(self.balance, 3))
+        measured = self.K is not None
+        key = ("maps", shape, round(self.focal_scale, 3), round(self.balance, 3),
+               self.K.tobytes() + self.D.tobytes() if measured else None)
         if key not in self._cache:
             h, w = shape
-            f = _FOCAL_SENSOR_PX * self.focal_scale
-            K = np.array([[f * w / _SENSOR[0], 0, (w - 1) / 2.0],
-                          [0, f * h / _SENSOR[1], (h - 1) / 2.0],
-                          [0, 0, 1]])
-            D = np.zeros(4)
+            if measured:
+                # normalised coordinates (u - cx) / fx do not change when the picture is
+                # resized, so a calibration at 640x480 is valid at 224x224 after rescaling K
+                sx, sy = w / float(self.calib_size[0]), h / float(self.calib_size[1])
+                K = np.array([[self.K[0, 0] * sx, 0, self.K[0, 2] * sx],
+                              [0, self.K[1, 1] * sy, self.K[1, 2] * sy],
+                              [0, 0, 1]])
+                D = self.D
+            else:
+                f = _FOCAL_SENSOR_PX * self.focal_scale
+                K = np.array([[f * w / _SENSOR[0], 0, (w - 1) / 2.0],
+                              [0, f * h / _SENSOR[1], (h - 1) / 2.0],
+                              [0, 0, 1]])
+                D = np.zeros(4)
             Kn = cv2.fisheye.estimateNewCameraMatrixForUndistortRectify(
                 K, D, (w, h), np.eye(3), balance=self.balance)
             self._cache = {k: v for k, v in self._cache.items() if k[0] != "maps"}

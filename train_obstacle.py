@@ -1,6 +1,7 @@
 """Train a small 'free / obstacle' network on the photos in dataset/ (runs ON the bot).
 
-    python3 train_obstacle.py            # trains, prints a report, saves obstacle_net.pth
+    python3 train_obstacle.py            # test run: holds back scenes, prints a report, saves obstacle_net_test.pth
+    python3 train_obstacle.py --final    # final model: trains on ALL photos, saves obstacle_net.pth (used by the cat)
 
 Photos: dataset/free/*.png and dataset/blocked/*.png (from photo_collector.ipynb).
 Network: ResNet18 pretrained on ImageNet (weights are cached on the bot), last layer replaced by 2 outputs.
@@ -98,8 +99,11 @@ def main():
     labels = np.array([l for _, l, _ in items])
     X = np.stack([to_input(f) for f in frames])
     scene = np.arange(len(items)) // GROUP
+    final = "--final" in sys.argv
     is_test = (scene % TEST_EVERY) == 0
     tr, te = np.where(~is_test)[0], np.where(is_test)[0]
+    if final:
+        tr = np.arange(len(items))      # final model learns from everything; the 'test' numbers below are then NOT honest
     print("photos %d  (free %d, obstacle %d)   train %d   test %d (held-back scenes)"
           % (len(items), (labels == 0).sum(), (labels == 1).sum(), len(tr), len(te)))
     print("test photos: free %d, obstacle %d" % ((labels[te] == 0).sum(), (labels[te] == 1).sum()))
@@ -165,9 +169,9 @@ def main():
         torch.cuda.synchronize()
     print("\none decision takes about %.0f ms" % ((time.time() - t) / 20 * 1000))
 
-    out = os.path.join(HERE, "obstacle_net_test.pth")
+    out = os.path.join(HERE, "obstacle_net.pth" if final else "obstacle_net_test.pth")
     torch.save(model.state_dict(), out)
-    print("saved", out, "(trained WITHOUT the test scenes; final model will use all photos)")
+    print("saved", out, "(trained on ALL photos)" if final else "(trained WITHOUT the test scenes)")
 
 
 if __name__ == "__main__":

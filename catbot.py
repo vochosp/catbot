@@ -46,6 +46,9 @@ class EyesConfig(_Record):
     obstacle_part: float = 0.40         # share of the left / middle / right third -> partly
     obstacle_side_margin: float = 0.15  # columns ignored left and right (not in the path)
     obstacle_confirm_frames: int = 2
+    # Learned alternative to the line rules (see obstacle_net.py): chance of "obstacle" at or above this
+    # counts as blocked completely. Lower = more careful (more needless stops), higher = bolder.
+    net_threshold: float = 0.5
     # A wall base in the floor's own colour only leaves a faint, long, level line.
     # It is thin; a shadow's edge fades over many pixels and must not count.
     obstacle_faint_step: float = 1.0    # min difference from the rows around it [grey levels]
@@ -402,7 +405,10 @@ class CatBot(object):
         self._part_hits = 0             # frames in a row: something in the path
         self.stall = StallDetector(self.eyes_cfg)
         self.stuck = False
-        self._test = None               # test-drive recording in progress
+        self.net = None                 # ObstacleNet (or anything with predict(frame) -> 0..1), optional
+        self.obstacle_mode = "rules"    # "rules" (line detection) or "network"
+        self.net_p = None               # last network answer, for the HUD
+        self._test = None             # test-drive recording in progress
         self._last_motors = None
         self._last_frame_t = clock()
         self._frame_lock = threading.Lock()
@@ -418,6 +424,17 @@ class CatBot(object):
         if not self._alive:
             self._alive = True
             threading.Thread(target=self._watchdog, daemon=True).start()
+
+    def set_obstacle_mode(self, mode):
+        """"rules": line detection only (the original). "network": the learned network decides whether the
+        way is blocked; the line rules still say which side is fuller (to pick the turning direction).
+        Needs `bot.net`. Any error in the network switches back to the rules by itself."""
+        if mode not in ("rules", "network"):
+            raise ValueError('mode must be "rules" or "network"')
+        if mode == "network" and self.net is None:
+            raise ValueError("no network loaded (bot.net is None)")
+        self.obstacle_mode = mode
+        self._obstacle_hits = self._part_hits = 0
 
     def enable(self):
         """Hand the motors to the cat (starts as a fresh, rested cat)."""
@@ -532,6 +549,8 @@ class CatBot(object):
             self._last_frame_t = now
             return self._test_step(frame, now)
         sight = perceive(frame, self.eyes_cfg)
+        if self.obstacle_mode == "network":
+            sight = self._apply_network(frame, sight)
 
         obstacle, dodge, ahead = self._read_obstacle(sight)
 
@@ -553,8 +572,29 @@ class CatBot(object):
         self.last_sight, self.last_action = sight, action
         if self.on_status:
             self.on_status(action.status if self.enabled else "OFF - " + action.status)
-        return draw_hud(frame, sight, action, self.eyes_cfg, self.enabled,
-                        self.stuck, self.stall.change, obstacle, dodge != 0)
+        hud = draw_hud(frame, sight, action, self.eyes_cfg, self.enabled,
+                       self.stuck, self.stall.change, obstacle, dodge != 0)
+        if self.obstacle_mode == "network" and self.net_p is not None:
+            cv2.putText(hud, "NET %.2f" % self.net_p, (5, 44), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+                        (0, 0, 255) if self.net_p >= self.eyes_cfg.net_threshold else (0, 255, 0), 1)
+        return hud
+
+    def _apply_network(self, frame, sight):
+        """Let the network decide "blocked completely". The rules' left/right shares are kept only when it says
+        blocked, so AVOID still turns towards the emptier side. If the network fails, fall back to the rules."""
+        try:
+            self.net_p = float(self.net.predict(frame))
+        except Exception:
+            traceback.print_exc()
+            self.obstacle_mode, self.net_p = "rules", None
+            if self.on_status:
+                self.on_status("NETWORK ERROR - back to line rules")
+            return sight
+        if self.net_p >= self.eyes_cfg.net_threshold:
+            sight.blocked = 1.0
+        else:
+            sight.blocked, sight.sides = 0.0, (0.0, 0.0, 0.0)
+        return sight
 
     def _read_obstacle(self, sight):
         """Debounced (blocked completely, side to turn to, middle blocked)."""

@@ -913,5 +913,92 @@ class ControllerTest(unittest.TestCase):
         self.assertFalse(bot.stuck)
 
 
+class FakeNet(object):
+    """Stands in for the learned network: answers a fixed chance of 'obstacle' (or raises)."""
+    def __init__(self, p=0.0, fail=False):
+        self.p, self.fail, self.calls = p, fail, 0
+
+    def predict(self, frame):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("boom")
+        return self.p
+
+
+class NetworkModeTest(unittest.TestCase):
+    def make(self, net):
+        self.t = 0.0
+        bot = CatBot(FakeCamera(), FakeRobot(), rng=random.Random(3), clock=lambda: self.t)
+        bot.net = net
+        return bot
+
+    def run_frames(self, bot, n=6):
+        for _ in range(n):
+            bot.process(floor_frame((112, 150)))
+            self.t += DT
+
+    def test_default_is_rules_and_network_is_unused(self):
+        net = FakeNet(1.0)
+        bot = self.make(net)
+        self.run_frames(bot)
+        self.assertEqual(bot.obstacle_mode, "rules")
+        self.assertEqual(net.calls, 0)
+
+    def test_network_needs_a_model_and_a_known_mode(self):
+        bot = self.make(None)
+        with self.assertRaises(ValueError):
+            bot.set_obstacle_mode("network")
+        with self.assertRaises(ValueError):
+            bot.set_obstacle_mode("magic")
+
+    def test_network_says_blocked_stops_the_cat(self):
+        bot = self.make(FakeNet(0.95))
+        bot.set_obstacle_mode("network")
+        bot.enable()
+        self.run_frames(bot, 10)
+        self.assertGreater(bot.last_sight.blocked, 0.99)
+        self.assertEqual(bot.brain.state, AVOID)
+
+    def test_network_says_free_overrules_the_rules(self):
+        """A plain floor with a line across it: the rules would see a wall, the network says free."""
+        bot = self.make(FakeNet(0.05))
+        bot.set_obstacle_mode("network")
+        frame = floor_frame((112, 150))
+        frame[150:154, :] = 20                      # dark stripe across the path
+        bot.enable()
+        for _ in range(10):
+            bot.process(frame)
+            self.t += DT
+        self.assertEqual(bot.last_sight.blocked, 0.0)
+        self.assertNotEqual(bot.brain.state, AVOID)
+
+    def test_threshold_is_respected(self):
+        bot = self.make(FakeNet(0.4))
+        bot.set_obstacle_mode("network")
+        bot.eyes_cfg.net_threshold = 0.3
+        self.run_frames(bot, 3)
+        self.assertEqual(bot.last_sight.blocked, 1.0)
+        bot.eyes_cfg.net_threshold = 0.5
+        self.run_frames(bot, 1)
+        self.assertEqual(bot.last_sight.blocked, 0.0)
+
+    def test_network_error_falls_back_to_rules(self):
+        msgs = []
+        bot = self.make(FakeNet(fail=True))
+        bot.on_status = msgs.append
+        bot.set_obstacle_mode("network")
+        self.run_frames(bot, 3)
+        self.assertEqual(bot.obstacle_mode, "rules")
+        self.assertTrue(any("NETWORK ERROR" in m for m in msgs))
+
+
+class ObstacleNetPrepareTest(unittest.TestCase):
+    def test_prepare_shape_and_grey(self):
+        from obstacle_net import prepare
+        x = prepare(np.full((224, 224, 3), 128, np.uint8))
+        self.assertEqual(x.shape, (1, 3, 224, 224))
+        self.assertAlmostEqual(float(x[0, 0].mean()), (128 / 255.0 - 0.485) / 0.229, places=3)
+
+
 if __name__ == "__main__":
     unittest.main()

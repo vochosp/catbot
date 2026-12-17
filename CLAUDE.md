@@ -142,7 +142,9 @@ colour, soft shadows not counted, bottom edge ignored; angled wall found (frames
   Grabs in `tools/grabs/fl_*.npz` (git-ignored), scripts `tools/fl_report.py`, `tools/fl_sweep.py`. Notebook starts in
   flashlight mode. Laser (`red_min`) NOT re-tuned yet (owner has no laser).
 
-* Web interface (port 8080) verified by the owner on the real bot. Laser/flashlight switch and rules/network switch work from the page.
+* Web interface (port 8080) verified by the owner on the real bot, including the `/photos` page.
+  If the camera says "Could not read image from camera": two notebooks/kernels hold it, or `nvargus-daemon` is stuck
+  (`sudo systemctl restart nvargus-daemon` + `sudo docker restart jetbot_jupyter` on the host, else reboot the bot). Laser/flashlight switch and rules/network switch work from the page.
 
 **Known limits:**
 * Thin objects (a single chair leg, ~10 % of the path) can stay below the 0.40 "part" threshold.

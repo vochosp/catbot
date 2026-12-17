@@ -142,6 +142,8 @@ colour, soft shadows not counted, bottom edge ignored; angled wall found (frames
   Grabs in `tools/grabs/fl_*.npz` (git-ignored), scripts `tools/fl_report.py`, `tools/fl_sweep.py`. Notebook starts in
   flashlight mode. Laser (`red_min`) NOT re-tuned yet (owner has no laser).
 
+* Web interface (port 8080) verified by the owner on the real bot. Laser/flashlight switch and rules/network switch work from the page.
+
 **Known limits:**
 * Thin objects (a single chair leg, ~10 % of the path) can stay below the 0.40 "part" threshold.
 * A *crisp* shadow (strong sun / one lamp) looks like an obstacle - one camera cannot tell (test documents it).
@@ -151,7 +153,7 @@ colour, soft shadows not counted, bottom edge ignored; angled wall found (frames
 * The bot cannot see behind it: backing up is blind.
 
 ## Next ideas (not requested yet)
-* Web interface exists (see Files); owner chose Tailwind. Not yet tried on the real bot at the time of writing.
+* Web interface exists (see Files); owner chose Tailwind. Verified by the owner on the real bot (live picture, switches, sliders, start/stop, space bar emergency stop all work).
   Keep the everyday controls visible (see the Advanced accordion in `catbot.ipynb`). Optional extra slides: large
   error examples, 27 ms vs 35 ms timing bar chart.
 * Plan, ask owner before each step: tune `red_min` / flashlight thresholds after the hardware colour fix; more photos

@@ -1035,5 +1035,102 @@ class ObstacleNetPrepareTest(unittest.TestCase):
         self.assertAlmostEqual(float(x[0, 0].mean()), (128 / 255.0 - 0.485) / 0.229, places=3)
 
 
+class _StubWidget(object):
+    """Stands in for the notebook's image widget: has .value and observe()."""
+    def __init__(self):
+        self.value, self._cb = b"", []
+
+    def observe(self, cb, names=None):
+        self._cb.append(cb)
+
+    def unobserve(self, cb, names=None):
+        self._cb.remove(cb)
+
+    def set(self, v):
+        self.value = v
+        for cb in list(self._cb):
+            cb({"new": v})
+
+
+class WebUITest(unittest.TestCase):
+    def setUp(self):
+        import json
+        import urllib.request
+        from webui import WebUI
+        self.json, self.urlopen, self.request = json, urllib.request.urlopen, urllib.request.Request
+        self.t = 0.0
+        self.bot = CatBot(FakeCamera(), FakeRobot(), rng=random.Random(3), clock=lambda: self.t)
+        self.widget = _StubWidget()
+        self.ui = WebUI(self.bot, self.widget, port=0, web_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")).start()
+        self.base = "http://127.0.0.1:%d" % self.ui.port
+
+    def tearDown(self):
+        self.ui.stop()
+
+    def get(self, path):
+        return self.urlopen(self.base + path, timeout=5).read()
+
+    def post(self, **msg):
+        req = self.request(self.base + "/api/cmd", data=self.json.dumps(msg).encode(), method="POST")
+        try:
+            return self.json.loads(self.urlopen(req, timeout=5).read().decode())
+        except Exception as e:                      # HTTPError carries the JSON body
+            return self.json.loads(e.read().decode())
+
+    def test_page_and_style_are_served(self):
+        self.assertIn(b"CatBot", self.get("/"))
+        self.assertNotIn(b"rounded", self.get("/"))               # square corners only
+        self.assertIn(b"api/state", self.get("/app.js"))
+        self.assertGreater(len(self.get("/tailwind.js")), 100000)
+
+    def test_state_and_params(self):
+        st = self.json.loads(self.get("/api/state").decode())
+        self.assertFalse(st["enabled"])
+        self.assertIn("state", st)
+        self.assertEqual(st["obstacle_mode"], "rules")
+        keys = [p["key"] for p in self.json.loads(self.get("/api/params").decode())]
+        self.assertIn("min_brightness", keys)
+
+    def test_start_stop_and_estop(self):
+        self.post(cmd="start")
+        self.assertTrue(self.bot.enabled)
+        self.post(cmd="stop")
+        self.assertFalse(self.bot.enabled)
+        self.post(cmd="start")
+        self.post(cmd="estop")
+        self.assertFalse(self.bot.enabled)
+
+    def test_switches(self):
+        self.post(cmd="light", value="laser")
+        self.assertGreater(self.bot.eyes_cfg.red_min, 0)
+        self.post(cmd="light", value="flashlight")
+        self.assertEqual(self.bot.eyes_cfg.red_min, 0)
+        self.assertIn("error", self.post(cmd="obstacle", value="network"))     # no model loaded
+        self.post(cmd="idle_life", value=False)
+        self.assertEqual(self.bot.cat_cfg.w_nap, 0.0)
+        self.post(cmd="idle_life", value=True)
+        self.assertGreater(self.bot.cat_cfg.w_nap, 0.0)
+        self.post(cmd="stall", value=False)
+        self.assertFalse(self.bot.eyes_cfg.stall_enabled)
+
+    def test_parameters_are_clamped_and_unknown_ones_refused(self):
+        self.post(cmd="param", key="stalk_speed", value=99)
+        self.assertEqual(self.bot.cat_cfg.stalk_speed, 0.3)
+        self.post(cmd="param", key="net_confirm_frames", value=6.4)
+        self.assertEqual(self.bot.eyes_cfg.net_confirm_frames, 6)
+        self.assertIn("error", self.post(cmd="param", key="evil", value=1))
+        self.assertIn("error", self.post(cmd="rm -rf"))
+
+    def test_camera_stream_sends_the_notebooks_jpeg(self):
+        import threading
+        jpeg = b"\xff\xd8TESTJPEG\xff\xd9"
+        threading.Timer(0.3, lambda: self.widget.set(jpeg)).start()
+        r = self.urlopen(self.base + "/stream.mjpg", timeout=5)
+        data = b"".join(r.readline() for _ in range(5))      # boundary, 2 headers, blank line, picture
+        r.close()
+        self.assertIn(b"multipart/x-mixed-replace", r.headers["Content-Type"].encode())
+        self.assertIn(jpeg, data)
+
+
 if __name__ == "__main__":
     unittest.main()

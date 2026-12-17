@@ -29,7 +29,7 @@ import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REMOTE = "catbot"                       # folder on the bot, relative to the Jupyter root
-CODE = ["cat_brain.py", "catbot.py", "obstacle_net.py", "train_obstacle.py", "camera_fix.py", "beacon_tracker.py", "test_catbot.py",
+CODE = ["cat_brain.py", "catbot.py", "webui.py", "web/index.html", "web/app.js", "web/tailwind.js", "obstacle_net.py", "train_obstacle.py", "camera_fix.py", "beacon_tracker.py", "test_catbot.py",
         "fixtures/laser_frames.npz", "fixtures/stall_clips.npz", "fixtures/wall_frames.npz"]
 NOTEBOOK = "catbot.ipynb"
 
@@ -99,11 +99,17 @@ class Bot(object):
     def put(self, path, local):
         if path.endswith(".ipynb"):
             body = {"type": "notebook", "content": json.load(open(local))}
-        elif path.endswith(".npz"):
+        elif path.endswith(".npz") or path.endswith(".png"):
             body = {"type": "file", "format": "base64",
                     "content": base64.b64encode(open(local, "rb").read()).decode()}
         else:
-            body = {"type": "file", "format": "text", "content": open(local).read()}
+            body = {"type": "file", "format": "text", "content": open(local, encoding="utf-8").read()}
+        if "/" in path:                              # make sure the sub-folder (e.g. web/) exists
+            folder = path.rsplit("/", 1)[0]
+            try:
+                self.api("GET", "/api/contents/%s/%s?content=0" % (REMOTE, folder))
+            except urllib.error.HTTPError:
+                self.api("PUT", "/api/contents/%s/%s" % (REMOTE, folder), {"type": "directory"})
         self.api("PUT", "/api/contents/%s/%s" % (REMOTE, path), body)
 
     def get_bytes(self, path):

@@ -32,6 +32,7 @@ Pipeline: `camera -> CameraFix.apply -> perceive() (laser spot + obstacles) + St
 | `test_catbot.py` | 80+ unit tests, many using real frames in `fixtures/`. |
 | `fixtures/` | Real camera frames recorded on the bot (laser dots, driving/stuck clips, walls, shadows, angled wall). |
 | `presentation/` | Course presentation `CatBot_prezentace.pptx` (Czech) + charts (ROC, confusion, Grad-CAM heat maps). Rebuild: run `tools/eval_report.py` on the bot, download `snaps/eval.npz` here (git-ignored), then `make_charts.py`, `make_deck.py` (needs matplotlib, python-pptx). |
+| `webui.py` / `web/` | Web interface served from the notebook's kernel (port 8080, no password; stdlib HTTP server, Tailwind page `web/index.html` + `web/app.js`, square corners, no emoji by owner's wish). Notebook cell "5b" starts it. Uses the notebook's JPEG preview, no extra encoding. |
 | `tools/jetbot.py` | Upload to / run tests on / grab frames from the bot over Jupyter's HTTP API (see "Working with the bot"). |
 
 ## Behaviour (cat_brain.py)
@@ -150,6 +151,9 @@ colour, soft shadows not counted, bottom edge ignored; angled wall found (frames
 * The bot cannot see behind it: backing up is blind.
 
 ## Next ideas (not requested yet)
+* Web interface exists (see Files); owner chose Tailwind. Not yet tried on the real bot at the time of writing.
+  Keep the everyday controls visible (see the Advanced accordion in `catbot.ipynb`). Optional extra slides: large
+  error examples, 27 ms vs 35 ms timing bar chart.
 * Plan, ask owner before each step: tune `red_min` / flashlight thresholds after the hardware colour fix; more photos
   in varied light (ideally the presentation room) and retrain with `--final`; push to GitHub when the owner asks.
 * Steer around obstacles while chasing the laser instead of only stopping/turning (path planning).

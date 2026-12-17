@@ -32,7 +32,7 @@ Pipeline: `camera -> CameraFix.apply -> perceive() (laser spot + obstacles) + St
 | `test_catbot.py` | 80+ unit tests, many using real frames in `fixtures/`. |
 | `fixtures/` | Real camera frames recorded on the bot (laser dots, driving/stuck clips, walls, shadows, angled wall). |
 | `presentation/` | Course presentation `CatBot_prezentace.pptx` (Czech) + charts (ROC, confusion, Grad-CAM heat maps). Rebuild: run `tools/eval_report.py` on the bot, download `snaps/eval.npz` here (git-ignored), then `make_charts.py`, `make_deck.py` (needs matplotlib, python-pptx). |
-| `webui.py` / `web/` | Web interface served from the notebook's kernel (port 8080, no password; stdlib HTTP server, Tailwind page `web/index.html` + `web/app.js`, square corners, no emoji by owner's wish). Notebook cell "5b" starts it. Uses the notebook's JPEG preview, no extra encoding. |
+| `webui.py` / `web/` | Web interface served from the notebook's kernel (port 8080, no password; stdlib HTTP server, Tailwind page `web/index.html` + `web/app.js`, square corners, no emoji by owner's wish). Notebook cell "5b" starts it. Page `/photos` takes a photo from the live camera and saves it as free/obstacle into `dataset/` (same as photo_collector.ipynb, but no need to shut the kernel down). Uses the notebook's JPEG preview, no extra encoding. |
 | `tools/jetbot.py` | Upload to / run tests on / grab frames from the bot over Jupyter's HTTP API (see "Working with the bot"). |
 
 ## Behaviour (cat_brain.py)

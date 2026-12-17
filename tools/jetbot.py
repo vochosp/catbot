@@ -29,7 +29,7 @@ import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REMOTE = "catbot"                       # folder on the bot, relative to the Jupyter root
-CODE = ["cat_brain.py", "catbot.py", "webui.py", "web/index.html", "web/app.js", "web/tailwind.js", "obstacle_net.py", "train_obstacle.py", "camera_fix.py", "beacon_tracker.py", "test_catbot.py",
+CODE = ["cat_brain.py", "catbot.py", "webui.py", "web/index.html", "web/photos.html", "web/app.js", "web/tailwind.js", "obstacle_net.py", "train_obstacle.py", "camera_fix.py", "beacon_tracker.py", "test_catbot.py",
         "fixtures/laser_frames.npz", "fixtures/stall_clips.npz", "fixtures/wall_frames.npz"]
 NOTEBOOK = "catbot.ipynb"
 

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="cs" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CatBot - fotky</title>
+<script src="/tailwind.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+
+<header class="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+  <div class="flex items-center gap-6">
+    <h1 class="text-xl font-semibold tracking-wide">CatBot</h1>
+    <nav class="flex gap-4 text-sm"><a href="/" class="text-slate-400 hover:text-slate-100">Ovládání</a><a href="/photos" class="border-b border-slate-100">Fotky</a></nav>
+  </div>
+  <span id="conn" class="bg-emerald-600 px-3 py-1 text-xs">připojeno</span>
+</header>
+
+<main class="mx-auto max-w-3xl p-4 space-y-4">
+
+  <div id="warn" class="hidden bg-amber-500 text-black px-4 py-3">Kočka je zapnutá a robot se může pohybovat. Pro focení ji na stránce Ovládání zastav.</div>
+
+  <div class="bg-slate-900 border border-slate-800 p-3">
+    <div class="flex justify-between text-sm text-slate-400 mb-2"><span id="caption">Živý obraz</span><span id="msg"></span></div>
+    <img id="view" alt="obraz z kamery" class="mx-auto w-full max-w-[560px] aspect-square bg-black">
+  </div>
+
+  <div class="bg-slate-900 border border-slate-800 p-5 grid gap-3">
+    <button id="bTake" class="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 py-4 text-2xl font-semibold">Vyfotit</button>
+    <div class="grid grid-cols-2 gap-3">
+      <button id="bBlocked" class="bg-red-600 hover:bg-red-500 disabled:opacity-30 py-4 text-xl font-semibold">Překážka</button>
+      <button id="bFree" class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 py-4 text-xl font-semibold">Volno</button>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <button id="bDrop" class="border border-slate-600 disabled:opacity-30 py-2">Zahodit</button>
+      <button id="bUndo" class="border border-slate-600 disabled:opacity-30 py-2">Smazat poslední uloženou</button>
+    </div>
+  </div>
+
+  <div class="bg-slate-900 border border-slate-800 p-5 flex justify-between">
+    <span>Volno: <b id="nFree">0</b></span>
+    <span>Překážka: <b id="nBlocked">0</b></span>
+    <span>Celkem: <b id="nAll">0</b></span>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let showing = null;
+
+function post(cmd) {
+  return fetch("/api/photo", {method: "POST", body: JSON.stringify({cmd})})
+    .then(r => { if (!r.ok) return r.json().then(j => alert(j.error || "chyba")); }).then(poll);
+}
+$("bTake").onclick = () => post("take");
+$("bBlocked").onclick = () => post("blocked");
+$("bFree").onclick = () => post("free");
+$("bDrop").onclick = () => post("drop");
+$("bUndo").onclick = () => post("undo");
+
+function render(s) {
+  const mode = s.pending ? "photo" : "live";
+  if (mode !== showing) {                       // swap between the live camera and the frozen photo
+    showing = mode;
+    $("view").src = mode === "photo" ? "/api/photo/pending.png?" + Date.now() : "/stream.mjpg?" + Date.now();
+    $("caption").textContent = mode === "photo" ? "Pořízená fotka" : "Živý obraz";
+  }
+  $("bTake").disabled = s.pending;
+  for (const id of ["bBlocked", "bFree", "bDrop"]) $(id).disabled = !s.pending;
+  $("bUndo").disabled = !s.can_undo;
+  $("nFree").textContent = s.free; $("nBlocked").textContent = s.blocked; $("nAll").textContent = s.free + s.blocked;
+  $("msg").textContent = s.message;
+  $("warn").classList.toggle("hidden", !s.cat_enabled);
+}
+
+async function poll() {
+  try {
+    render(await (await fetch("/api/photo/state")).json());
+    $("conn").className = "bg-emerald-600 px-3 py-1 text-xs"; $("conn").textContent = "připojeno";
+  } catch (e) {
+    $("conn").className = "bg-red-600 px-3 py-1 text-xs"; $("conn").textContent = "odpojeno";
+  }
+}
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

@@ -21,6 +21,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import cv2
+
 from catbot import set_light_mode
 
 # (key, label, which config, attribute, min, max, step, group)   group "main" is shown, "more" is folded away
@@ -44,14 +46,71 @@ PARAMS = [
 _PARAM = dict((p[0], p) for p in PARAMS)
 
 
+class PhotoCollector(object):
+    """Take a photo, then label it "free" or "blocked" (same folders and file names as photo_collector.ipynb).
+    A photo stays pending (not saved) until it is labelled or discarded."""
+    LABELS = ("free", "blocked")
+
+    def __init__(self, get_frame, dataset_dir):
+        self.get_frame, self.dir = get_frame, dataset_dir
+        self.pending, self.last, self.message = None, None, ""
+        self._lock = threading.Lock()
+
+    def count(self, label):
+        folder = os.path.join(self.dir, label)
+        return len([f for f in os.listdir(folder) if f.endswith(".png")]) if os.path.isdir(folder) else 0
+
+    def state(self):
+        return {"pending": self.pending is not None, "free": self.count("free"), "blocked": self.count("blocked"),
+                "can_undo": bool(self.last and os.path.exists(self.last)), "message": self.message}
+
+    def pending_png(self):
+        with self._lock:
+            frame = self.pending
+        if frame is None:
+            return b""
+        return cv2.imencode(".png", frame)[1].tobytes()
+
+    def command(self, cmd):
+        """Returns an error text or None."""
+        with self._lock:
+            if cmd == "take":
+                frame = self.get_frame()
+                if frame is None:
+                    return "no camera picture yet"
+                self.pending, self.message = frame.copy(), "Fotka pořízena, vyber štítek."
+            elif cmd in self.LABELS:
+                if self.pending is None:
+                    return "no photo taken"
+                folder = os.path.join(self.dir, cmd)
+                os.makedirs(folder, exist_ok=True)
+                path = os.path.join(folder, time.strftime("%Y%m%d_%H%M%S") + "_%03d.png" % (int(time.time() * 1000) % 1000))
+                cv2.imwrite(path, self.pending)
+                self.last, self.pending = path, None
+                self.message = "Uloženo jako " + ("překážka." if cmd == "blocked" else "volno.")
+            elif cmd == "drop":
+                self.pending, self.message = None, "Zahozeno."
+            elif cmd == "undo":
+                if self.last and os.path.exists(self.last):
+                    os.remove(self.last)
+                    self.message, self.last = "Poslední uložená fotka smazána.", None
+                else:
+                    return "nothing to delete"
+            else:
+                return "unknown command"
+        return None
+
+
 class _Server(socketserver.ThreadingMixIn, HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
 
 class WebUI(object):
-    def __init__(self, bot, image_widget, port=8080, web_dir=None):
+    def __init__(self, bot, image_widget, port=8080, web_dir=None, dataset_dir=None):
         self.bot, self.widget, self.port = bot, image_widget, port
+        here = os.path.dirname(os.path.abspath(__file__))
+        self.photos = PhotoCollector(lambda: bot.camera.value, dataset_dir or os.path.join(here, "dataset"))
         self.web_dir = web_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
         self._jpeg, self._seq = b"", 0
         self._cond = threading.Condition()
@@ -182,6 +241,14 @@ class _Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
             self._file("index.html", "text/html; charset=utf-8")
+        elif path == "/photos":
+            self._file("photos.html", "text/html; charset=utf-8")
+        elif path == "/api/photo/state":
+            st = self.ui.photos.state()
+            st["cat_enabled"] = bool(self.ui.bot.enabled)
+            self._send(200, "application/json", json.dumps(st).encode())
+        elif path == "/api/photo/pending.png":
+            self._send(200, "image/png", self.ui.photos.pending_png())
         elif path == "/app.js":
             self._file("app.js", "application/javascript; charset=utf-8")
         elif path == "/tailwind.js":
@@ -196,11 +263,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, "text/plain", b"not found")
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/api/cmd":
+        path = self.path.split("?")[0]
+        if path not in ("/api/cmd", "/api/photo"):
             return self._send(404, "text/plain", b"not found")
         try:
             msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8"))
-            err = self.ui.command(msg)
+            err = self.ui.photos.command(msg.get("cmd")) if path == "/api/photo" else self.ui.command(msg)
         except Exception as e:
             err = str(e)
         if err:

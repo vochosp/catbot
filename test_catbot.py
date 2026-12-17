@@ -657,6 +657,8 @@ class FakeRobot(object):
 
 
 class FakeCamera(object):
+    value = np.full((224, 224, 3), 90, np.uint8)
+
     def observe(self, cb, names="value"):
         pass
 
@@ -1061,11 +1063,16 @@ class WebUITest(unittest.TestCase):
         self.t = 0.0
         self.bot = CatBot(FakeCamera(), FakeRobot(), rng=random.Random(3), clock=lambda: self.t)
         self.widget = _StubWidget()
-        self.ui = WebUI(self.bot, self.widget, port=0, web_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")).start()
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        self.ui = WebUI(self.bot, self.widget, port=0, dataset_dir=self.tmp,
+                        web_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")).start()
         self.base = "http://127.0.0.1:%d" % self.ui.port
 
     def tearDown(self):
+        import shutil
         self.ui.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def get(self, path):
         return self.urlopen(self.base + path, timeout=5).read()
@@ -1120,6 +1127,43 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(self.bot.eyes_cfg.net_confirm_frames, 6)
         self.assertIn("error", self.post(cmd="param", key="evil", value=1))
         self.assertIn("error", self.post(cmd="rm -rf"))
+
+    def post_photo(self, cmd):
+        req = self.request(self.base + "/api/photo", data=self.json.dumps({"cmd": cmd}).encode(), method="POST")
+        try:
+            return self.json.loads(self.urlopen(req, timeout=5).read().decode())
+        except Exception as e:
+            return self.json.loads(e.read().decode())
+
+    def photo_state(self):
+        return self.json.loads(self.get("/api/photo/state").decode())
+
+    def test_photo_page_is_served_and_square(self):
+        page = self.get("/photos")
+        self.assertIn(b"Vyfotit", page)
+        self.assertNotIn(b"rounded", page)
+
+    def test_photo_take_label_and_undo(self):
+        self.assertFalse(self.photo_state()["pending"])
+        self.assertIn("error", self.post_photo("blocked"))            # nothing taken yet
+        self.post_photo("take")
+        self.assertTrue(self.photo_state()["pending"])
+        self.assertTrue(self.get("/api/photo/pending.png").startswith(b"\x89PNG"))
+        self.post_photo("blocked")
+        st = self.photo_state()
+        self.assertFalse(st["pending"])
+        self.assertEqual((st["blocked"], st["free"]), (1, 0))
+        self.assertTrue(os.listdir(os.path.join(self.tmp, "blocked"))[0].endswith(".png"))
+        self.post_photo("take")
+        self.post_photo("free")
+        self.assertEqual(self.photo_state()["free"], 1)
+        self.post_photo("undo")
+        self.assertEqual(self.photo_state()["free"], 0)
+        self.post_photo("take")
+        self.post_photo("drop")
+        st = self.photo_state()
+        self.assertFalse(st["pending"])
+        self.assertEqual(st["blocked"], 1)
 
     def test_camera_stream_sends_the_notebooks_jpeg(self):
         import threading
